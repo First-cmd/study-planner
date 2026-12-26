@@ -3,6 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#eee8d5">
 <title>ตารางเรียนและงานจับเวลา</title>
 <link href="https://fonts.googleapis.com/css2?family=Mali:wght@400;500;700&display=swap" rel="stylesheet">
 <script src="https://cdn.tailwindcss.com/3.4.17"></script>
@@ -24,6 +27,7 @@ input,select{background:var(--card);border:1px solid var(--line);border-radius:1
 <header class="mb-4">
   <div class="flex justify-between gap-2 flex-wrap items-center">
     <h1 class="text-2xl font-bold">ตารางเรียนและงานจับเวลา</h1>
+    <button id="install" class="btn">ติดตั้งแอป</button>
     <button id="perm" class="ghost">เปิดการแจ้งเตือน</button>
   </div>
   <p id="clock" class="mute"></p>
@@ -122,7 +126,10 @@ function notify(title,body){
  const el=document.createElement('button');el.className='card w-full text-left shadow-lg';
  el.innerHTML=`<b>${esc(title)}</b><br>${esc(body)}<br><small class="mute">แตะเพื่อปิด</small>`;
  el.onclick=()=>el.remove();$('#toast').append(el);
- try{if(window.Notification&&Notification.permission==='granted')new Notification(title,{body})}catch(e){}
+ if(window.Notification&&Notification.permission==='granted'){
+  const plain=()=>{try{new Notification(title,{body})}catch(e){}};
+  if(navigator.serviceWorker&&navigator.serviceWorker.controller)navigator.serviceWorker.ready.then(r=>r.showNotification(title,{body,icon:'icon-192.png'})).catch(plain);else plain()
+ }
 }
 function once(key,title,body){if(data.sent[key])return;data.sent[key]=1;save();notify(title,body)}
 
@@ -251,6 +258,14 @@ function tick(){
  if(minute!==now.getMinutes()){minute=now.getMinutes();renderWeek(now);renderExams(now);renderTasks();
   const n=upcoming(now);$('#next').textContent=n?`คาบถัดไป: ${C[n.k][1]} วัน${DAYS[n.s.getDay()]} ${n.s.toTimeString().slice(0,5)} น. ห้อง ${n.r} (อีก ${span(n.s-now)})`:''}
 }
+let prompt_;
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();prompt_=e});
+addEventListener('appinstalled',()=>{$('#install').hidden=true});
+if(matchMedia('(display-mode: standalone)').matches||navigator.standalone)$('#install').hidden=true;
+$('#install').onclick=async()=>{
+ if(prompt_){prompt_.prompt();await prompt_.userChoice;prompt_=null;return}
+ notify('วิธีติดตั้งแอป','Chrome หรือ Brave: กดไอคอนติดตั้งที่แถบที่อยู่ หรือดูในเมนู ส่วน Safari บน Mac: File > Add to Dock และบน iPhone: แชร์ > เพิ่มไปยังหน้าจอโฮม')};
+if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 permLabel();show('week');tick();setInterval(tick,1000);
 </script>
 </body>
