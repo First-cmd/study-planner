@@ -28,6 +28,7 @@ input,select{background:var(--card);border:1px solid var(--line);border-radius:1
   <div class="flex justify-between gap-2 flex-wrap items-center">
     <h1 class="text-2xl font-bold">ตารางเรียนและงานจับเวลา</h1>
     <button id="install" class="btn">ติดตั้งแอป</button>
+    <button id="export" class="ghost">ส่งออกไปปฏิทิน</button>
     <button id="perm" class="ghost">เปิดการแจ้งเตือน</button>
   </div>
   <p id="clock" class="mute"></p>
@@ -266,6 +267,35 @@ $('#install').onclick=async()=>{
  if(prompt_){prompt_.prompt();await prompt_.userChoice;prompt_=null;return}
  notify('วิธีติดตั้งแอป','Chrome หรือ Brave: กดไอคอนติดตั้งที่แถบที่อยู่ หรือดูในเมนู ส่วน Safari บน Mac: File > Add to Dock และบน iPhone: แชร์ > เพิ่มไปยังหน้าจอโฮม')};
 if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
+const stamp=d=>new Date(d).toISOString().replace(/[-:]|\.\d{3}/g,'');
+const txt=v=>String(v).replace(/[\\;,]/g,'\\$&').replace(/\r?\n/g,' ');
+const fold=l=>l.match(/.{1,24}/gu).join('\r\n ');
+// สิ้นสุดคาบเรียนก่อนสัปดาห์สอบปลายภาค
+const LAST_CLASS=new Date('2027-03-14T23:59:00');
+function buildICS(){
+ const now=new Date(),L=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//study-planner//TH'];
+ const add=(uid,title,start,end,room,before,rule)=>{
+  L.push('BEGIN:VEVENT','UID:'+uid+'@study-planner','DTSTAMP:'+stamp(now),'DTSTART:'+stamp(start),'DTEND:'+stamp(end),'SUMMARY:'+txt(title));
+  if(room)L.push('LOCATION:'+txt('ห้อง '+room));
+  if(rule)L.push(rule);
+  L.push('BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+txt(title),'TRIGGER:-PT'+Math.max(0,Math.round(before))+'M','END:VALARM','END:VEVENT');
+ };
+ data.slots.forEach(([d,k,a,b,r])=>{
+  const day=new Date(now);day.setDate(day.getDate()+(d-day.getDay()+7)%7);
+  if(at(a,day)<now)day.setDate(day.getDate()+7);
+  if(at(a,day)<=LAST_CLASS)add(`class-${k}-${d}-${a}`,C[k][1],at(a,day),at(b,day),r,10,'RRULE:FREQ=WEEKLY;UNTIL='+stamp(LAST_CLASS));
+ });
+ for(const [k,c] of Object.entries(C))if(new Date(c[3])>now)add('exam-'+k,'สอบ '+c[1],new Date(c[3]),at(c[4],c[3]),c[5],1440);
+ data.tasks.filter(t=>!t.done&&new Date(t.due)>now).forEach(t=>add('task-'+t.id,'ส่งงาน: '+t.title,new Date(t.due),new Date(t.due),'',t.before));
+ L.push('END:VCALENDAR');
+ return L.map(fold).join('\r\n')+'\r\n';
+}
+$('#export').onclick=()=>{
+ const link=document.createElement('a');
+ link.href=URL.createObjectURL(new Blob([buildICS()],{type:'text/calendar'}));
+ link.download='study-planner.ics';document.body.append(link);link.click();link.remove();
+ setTimeout(()=>URL.revokeObjectURL(link.href),10000);
+};
 permLabel();show('week');tick();setInterval(tick,1000);
 </script>
 </body>
