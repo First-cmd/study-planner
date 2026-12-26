@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ตารางเรียนและงานจับเวลา</title>
+<link href="https://fonts.googleapis.com/css2?family=Mali:wght@400;500;700&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<style>
+:root{--bg:#eee8d5;--card:#fdf6e3;--ink:#475b62;--mute:#5f737a;--line:#ddd6c1;--accent:#7f7130;--on:#fffdf5;color-scheme:light}
+body{background:var(--bg);color:var(--ink);font-family:'Mali','IBM Plex Sans Thai',sans-serif}
+.card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:14px}
+.btn{background:var(--accent);color:var(--on);border-radius:999px;padding:7px 14px;font-weight:500}
+.ghost{border:1px solid var(--line);border-radius:999px;padding:5px 11px}
+.mute{color:var(--mute)}
+input,select{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:7px 10px;width:100%;min-width:0}
+[aria-selected=true]{background:var(--accent);color:var(--on)}
+.cls{border-left:7px solid var(--c)}
+.now{outline:3px solid var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+</style>
+</head>
+<body class="max-w-3xl mx-auto p-4">
+<header class="mb-4">
+  <div class="flex justify-between gap-2 flex-wrap items-center">
+    <h1 class="text-2xl font-bold">ตารางเรียนและงานจับเวลา</h1>
+    <button id="perm" class="ghost">เปิดการแจ้งเตือน</button>
+  </div>
+  <p id="clock" class="mute"></p>
+  <p id="next" class="card mt-3 text-lg font-medium"></p>
+  <p id="warn" class="text-sm mt-2 text-red-500"></p>
+</header>
+<nav class="flex gap-2 mb-4" role="tablist">
+  <button class="ghost" data-tab="week">ตารางเรียน</button>
+  <button class="ghost" data-tab="tasks">งาน</button>
+  <button class="ghost" data-tab="cal">ปฏิทิน</button>
+  <button class="ghost" data-tab="exams">สอบ</button>
+</nav>
+<main>
+  <section id="week">
+    <p class="text-sm mute mb-2">แตะวิชาในตารางเพื่อแก้วันหรือเวลา (เลื่อนซ้ายขวาได้)</p>
+    <div class="card overflow-x-auto mb-3"><div id="grid" style="min-width:680px"></div></div>
+    <form id="ed" class="card grid grid-cols-2 sm:grid-cols-3 gap-3 mb-4">
+      <h2 id="edh" class="col-span-full font-bold">เพิ่มคาบเรียน</h2>
+      <label class="col-span-full">วิชา<select name="k"></select></label>
+      <label>วัน<select name="d"></select></label>
+      <label>เริ่ม<input name="a" type="time" required></label>
+      <label>เลิก<input name="b" type="time" required></label>
+      <label>ห้อง<input name="r"></label>
+      <p id="err" class="col-span-full text-sm text-red-500"></p>
+      <div class="col-span-full flex gap-2 flex-wrap">
+        <button class="btn">บันทึกคาบ</button>
+        <button type="button" id="cancel" class="ghost">ยกเลิก</button>
+        <button type="button" id="del" class="ghost" hidden>ลบคาบนี้</button>
+        <button type="button" id="orig" class="ghost">คืนค่าตามตารางมหาวิทยาลัย</button>
+      </div>
+    </form>
+    <div id="days" class="space-y-4"></div>
+  </section>
+  <section id="tasks" hidden>
+    <form id="form" class="card grid sm:grid-cols-2 gap-3 mb-4">
+      <label class="sm:col-span-2">ชื่องาน<input name="title" required></label>
+      <label>วิชา<select name="course"></select></label>
+      <label>กำหนดส่ง<input name="due" type="datetime-local" required></label>
+      <label>เตือนล่วงหน้า (นาที)<input name="before" type="number" min="0" value="60"></label>
+      <label>เวลาทำงานต่อรอบ (นาที)<input name="mins" type="number" min="1" value="25"></label>
+      <button class="btn sm:col-span-2">เพิ่มงาน</button>
+    </form>
+    <ul id="list" class="space-y-3"></ul>
+  </section>
+  <section id="cal" hidden>
+    <div class="card mb-3">
+      <div class="flex justify-between items-center gap-2 mb-2">
+        <button class="ghost" id="prev" aria-label="เดือนก่อน">‹</button>
+        <h2 id="month" class="font-bold"></h2>
+        <button class="ghost" id="nxt" aria-label="เดือนถัดไป">›</button>
+      </div>
+      <div id="calgrid" class="grid grid-cols-7 gap-1 text-center text-sm"></div>
+      <p class="text-sm mute mt-2"><span style="color:#268bd2">●</span> งานค้าง <span class="text-red-500">●</span> เลยกำหนด <span style="color:#859900">●</span> เสร็จแล้ว <span style="color:#b58900">■</span> สอบ</p>
+    </div>
+    <div id="dayinfo" class="card"></div>
+  </section>
+  <section id="exams" class="space-y-3" hidden></section>
+</main>
+<div id="toast" class="fixed bottom-4 inset-x-4 max-w-md mx-auto space-y-2" aria-live="polite"></div>
+<script>
+const $=s=>document.querySelector(s);
+const C={
+ algo:['0451420264','การวิเคราะห์ขั้นตอนวิธี','#f2b8a8','2027-03-25T09:00','12:00','18203'],
+ db:['0451220164','ระบบการจัดการฐานข้อมูล','#f0cfa0','2027-03-22T09:00','12:00','18403'],
+ eco:['0451120664','เศรษฐศาสตร์ดิจิทัล','#e6d58a','2027-03-18T13:00','16:00','18403'],
+ web:['0451320364','การโปรแกรมบนเว็บ','#cdd68a','2027-03-24T09:00','12:00','18203'],
+ law:['0451120564','จริยธรรมและกฎหมายในวิศวกรรมคอมพิวเตอร์','#a9d9d1','2027-03-17T13:00','16:00','18203'],
+ eng:['00035003','ภาษาอังกฤษเพื่อการสื่อสาร','#b3d3e8','2027-03-15T13:00','15:00','62504'],
+ stat:['0451120764','ความน่าจะเป็นและสถิติ','#c9c8e6','2027-03-19T09:00','12:00','18203'],
+ drug:['00047003','ยาและสารเสพติด','#e9bdd2','2027-03-23T13:00','15:00','62702']
+};
+// [วัน(0=อาทิตย์), รหัสย่อ, เริ่ม, จบ, ห้อง]
+const S=[[1,'algo','08:00','11:05','18304'],[2,'db','08:00','10:00','18303'],[2,'db','10:05','13:05','18303'],
+[3,'eco','08:00','09:00','18403'],[3,'web','14:05','16:10','18302'],[3,'web','16:10','19:10','18302'],
+[4,'law','08:00','09:00','18403'],[4,'eng','13:05','17:10','59403'],[5,'stat','09:00','12:05','18203'],[5,'drug','13:05','16:10','62502']];
+const DAYS=['อาทิตย์','จันทร์','อังคาร','พุธ','พฤหัสบดี','ศุกร์','เสาร์'];
+const KEY='study-planner-v1';
+let data={tasks:[],sent:{},tab:'week'},canSave=true;
+try{Object.assign(data,JSON.parse(localStorage.getItem(KEY))||{})}
+catch(e){canSave=false;$('#warn').textContent='อ่านข้อมูลที่บันทึกไว้ไม่ได้ การเปลี่ยนแปลงรอบนี้จะไม่ถูกบันทึก'}
+if(!Array.isArray(data.slots))data.slots=S.map(x=>[...x]);
+function save(){if(!canSave)return;try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){$('#warn').textContent='บันทึกข้อมูลไม่สำเร็จ'}}
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmt=d=>new Date(d).toLocaleString('th-TH',{weekday:'short',day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
+const at=(t,base)=>{const d=new Date(base),[h,m]=t.split(':');d.setHours(h,m,0,0);return d};
+function span(ms){const m=Math.max(0,Math.ceil(ms/60000)),d=Math.floor(m/1440),h=Math.floor(m%1440/60);return (d?d+' วัน ':'')+(h?h+' ชม. ':'')+(m%60)+' นาที'}
+
+let ac;
+function unlock(){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume()}catch(e){}}
+addEventListener('pointerdown',unlock);addEventListener('keydown',unlock);
+function chime(){if(!ac)return;[523,659,784].forEach((f,i)=>{const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+i*.22;
+ o.frequency.value=f;g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(.12,t+.03);g.gain.exponentialRampToValueAtTime(.0001,t+.8);
+ o.connect(g).connect(ac.destination);o.start(t);o.stop(t+.85)})}
+function notify(title,body){
+ chime();
+ const el=document.createElement('button');el.className='card w-full text-left shadow-lg';
+ el.innerHTML=`<b>${esc(title)}</b><br>${esc(body)}<br><small class="mute">แตะเพื่อปิด</small>`;
+ el.onclick=()=>el.remove();$('#toast').append(el);
+ try{if(window.Notification&&Notification.permission==='granted')new Notification(title,{body})}catch(e){}
+}
+function once(key,title,body){if(data.sent[key])return;data.sent[key]=1;save();notify(title,body)}
+
+function permLabel(){const p=window.Notification?Notification.permission:'none';
+ $('#perm').textContent=p==='granted'?'ทดสอบการเตือน':p==='denied'?'การแจ้งเตือนถูกปิดอยู่':'เปิดการแจ้งเตือน'}
+$('#perm').onclick=async()=>{unlock();
+ try{if(window.Notification&&Notification.permission==='default')await Notification.requestPermission()}catch(e){}
+ permLabel();notify('ทดสอบการเตือน','ถ้าได้ยินเสียง แสดงว่าเสียงเตือนใช้งานได้')};
+
+const ORDER=[1,2,3,4,5,6,0];
+const mins=t=>+t.slice(0,2)*60+ +t.slice(3,5);
+function renderWeek(now){
+ const sl=data.slots,today=now.getDay();
+ const lo=Math.floor(Math.min(480,...sl.map(x=>mins(x[2])))/60),hi=Math.ceil(Math.max(1020,...sl.map(x=>mins(x[3])))/60);
+ const pos=m=>(m-lo*60)/((hi-lo)*60)*100;
+ let h='<div class="flex text-xs mute"><div class="w-12 shrink-0"></div><div class="relative flex-1 h-5">';
+ for(let i=lo;i<hi;i++)h+=`<span class="absolute" style="left:${pos(i*60)}%">${String(i).padStart(2,'0')}</span>`;
+ h+='</div></div>';
+ for(const d of ORDER){
+  const day=sl.map((x,i)=>[x,i]).filter(([x])=>x[0]===d).sort((p,q)=>p[0][2].localeCompare(q[0][2]));
+  if((d===6||d===0)&&!day.length)continue;
+  const ends=[],placed=day.map(([x,i])=>{let n=ends.findIndex(e=>e<=mins(x[2]));if(n<0)n=ends.length;ends[n]=mins(x[3]);return [x,i,n]});
+  h+=`<div class="flex border-t" style="border-color:var(--line)"><div class="w-12 shrink-0 text-xs py-2 ${d===today?'font-bold':'mute'}">${DAYS[d]}</div><div class="relative flex-1" style="height:${Math.max(1,ends.length)*48}px">`+
+  placed.map(([[,k,a,b,r],i,n])=>`<button type="button" data-i="${i}" class="absolute rounded overflow-hidden text-left text-xs leading-tight px-1" style="left:${pos(mins(a))}%;width:${pos(mins(b))-pos(mins(a))}%;top:${n*48+2}px;height:44px;background:${C[k][2]};color:#073642" title="${C[k][1]} ${a}–${b}"><b class="block truncate">${C[k][1]}</b>${a}–${b}</button>`).join('')+'</div></div>';
+ }
+ $('#grid').innerHTML=h;
+ $('#days').innerHTML=ORDER.map(d=>{const day=sl.map((x,i)=>[x,i]).filter(([x])=>x[0]===d).sort((p,q)=>p[0][2].localeCompare(q[0][2]));
+ return day.length?`<div><h2 class="font-bold mb-2">วัน${DAYS[d]}${d===today?' (วันนี้)':''}</h2><div class="space-y-2">`+day.map(([[,k,a,b,r],i])=>{const c=C[k],live=d===today&&now>=at(a,now)&&now<at(b,now);
+ return `<div class="card cls ${live?'now':''}" style="--c:${c[2]}"><b>${a}–${b}</b> ${live?'กำลังเรียน':''}<div>${c[1]}</div><div class="flex justify-between text-sm mute"><span>${c[0]}, ห้อง ${esc(r)}</span><button type="button" class="ghost" data-i="${i}">แก้เวลา</button></div></div>`}).join('')+'</div></div>':''}).join('');
+}
+let editing=-1;
+const ed=$('#ed'),F=ed.elements;
+F.k.innerHTML=Object.entries(C).map(([k,c])=>`<option value="${k}">${c[1]}</option>`).join('');
+F.d.innerHTML=ORDER.map(d=>`<option value="${d}">${DAYS[d]}</option>`).join('');
+function edit(i){editing=i;ed.reset();$('#err').textContent='';
+ if(i>=0){const x=data.slots[i];['d','k','a','b','r'].forEach((n,j)=>F[n].value=x[j]);ed.scrollIntoView({block:'nearest'})}
+ $('#edh').textContent=i>=0?'แก้ไขคาบเรียน':'เพิ่มคาบเรียน';$('#del').hidden=i<0;$('#del').textContent='ลบคาบนี้';$('#orig').textContent='คืนค่าตามตารางมหาวิทยาลัย'}
+function changed(){save();edit(-1);minute=null;tick()}
+$('#week').addEventListener('click',e=>{const b=e.target.closest('[data-i]');if(b)edit(+b.dataset.i)});
+ed.onsubmit=e=>{e.preventDefault();const x=[+F.d.value,F.k.value,F.a.value,F.b.value,F.r.value.trim()];
+ if(x[3]<=x[2]){$('#err').textContent='เวลาเลิกต้องช้ากว่าเวลาเริ่ม';return}
+ if(editing<0)data.slots.push(x);else data.slots[editing]=x;changed()};
+$('#cancel').onclick=()=>edit(-1);
+const sure=(btn,fn)=>btn.onclick=()=>{if(btn.textContent!=='กดอีกครั้งเพื่อยืนยัน'){btn.textContent='กดอีกครั้งเพื่อยืนยัน';return}fn()};
+sure($('#del'),()=>{data.slots.splice(editing,1);changed()});
+sure($('#orig'),()=>{data.slots=S.map(x=>[...x]);changed()});
+function renderExams(now){
+ $('#exams').innerHTML=Object.values(C).sort((a,b)=>a[3].localeCompare(b[3])).map(c=>{const left=new Date(c[3])-now;
+ return `<div class="card cls" style="--c:${c[2]}"><b>${c[1]}</b><div>${fmt(c[3])} ถึง ${c[4]} น. ห้อง ${c[5]}</div><div class="mute">${left>0?'อีก '+span(left):'ถึงเวลาสอบแล้วหรือผ่านไปแล้ว'}</div></div>`}).join('');
+}
+const left=t=>t.end?Math.max(0,t.end-Date.now()):t.remain;
+const mmss=ms=>{const s=Math.ceil(ms/1000);return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
+function renderTasks(){
+ const list=[...data.tasks].sort((a,b)=>a.done-b.done||a.due.localeCompare(b.due));
+ $('#list').innerHTML=list.map(t=>{const c=C[t.course],late=!t.done&&new Date(t.due)<Date.now();
+ return `<li class="card cls" style="--c:${c?c[2]:'#94a3b8'}"><label class="flex gap-2 items-start"><input type="checkbox" style="width:auto" class="mt-1" data-a="done" data-id="${t.id}" ${t.done?'checked':''}><b class="${t.done?'line-through mute':''}">${esc(t.title)}</b></label>
+ <div class="text-sm mute">${c?c[1]:'ทั่วไป'}, ส่ง ${fmt(t.due)} ${late?'<span class="text-red-500">(เลยกำหนด)</span>':''}</div>
+ <div class="flex gap-2 items-center mt-2 flex-wrap"><span class="text-2xl font-bold tabular-nums" data-time="${t.id}">${mmss(left(t))}</span>
+ <button class="btn" data-a="run" data-id="${t.id}">${t.end?'หยุดชั่วคราว':'เริ่มจับเวลา'}</button>
+ <button class="ghost" data-a="reset" data-id="${t.id}">รีเซ็ต</button><button class="ghost" data-a="del" data-id="${t.id}">ลบงาน</button></div></li>`}).join('')||'<li class="card mute">ยังไม่มีงาน กรอกแบบฟอร์มด้านบนเพื่อเพิ่มงานแรก</li>';
+ renderCal();
+}
+$('#form').course.innerHTML='<option value="">ทั่วไป</option>'+Object.entries(C).map(([k,c])=>`<option value="${k}">${c[1]}</option>`).join('');
+$('#form').onsubmit=e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.target));
+ data.tasks.push({id:String(Date.now()),title:f.title,course:f.course,due:f.due,before:+f.before,mins:+f.mins,remain:f.mins*60000,end:0,done:false});
+ save();e.target.reset();renderTasks();tick()};
+$('#list').onclick=e=>{const {a,id}=e.target.dataset;const t=data.tasks.find(x=>x.id===id);if(!t)return;
+ if(a==='run'){if(t.end){t.remain=left(t);t.end=0}else{t.end=Date.now()+(t.remain||t.mins*60000)}}
+ if(a==='reset'){t.end=0;t.remain=t.mins*60000}
+ if(a==='done'){t.done=e.target.checked;if(t.done){t.remain=left(t);t.end=0}}
+ if(a==='del'){if(e.target.textContent!=='กดอีกครั้งเพื่อลบ'){e.target.textContent='กดอีกครั้งเพื่อลบ';return}data.tasks=data.tasks.filter(x=>x!==t)}
+ save();renderTasks()};
+
+const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+let view=new Date(new Date().getFullYear(),new Date().getMonth(),1),sel=ymd(new Date());
+function renderCal(){
+ const y=view.getFullYear(),m=view.getMonth(),today=ymd(new Date());
+ $('#month').textContent=view.toLocaleDateString('th-TH',{month:'long',year:'numeric'});
+ let h=['อา','จ','อ','พ','พฤ','ศ','ส'].map(d=>`<b class="mute">${d}</b>`).join('')+'<span></span>'.repeat(view.getDay());
+ for(let i=1;i<=new Date(y,m+1,0).getDate();i++){
+  const k=ymd(new Date(y,m,i)),ts=data.tasks.filter(t=>t.due.slice(0,10)===k),ex=Object.values(C).some(c=>c[3].slice(0,10)===k);
+  const dots=ts.slice(0,3).map(t=>`<span style="color:${t.done?'#859900':new Date(t.due)<Date.now()?'#dc322f':'#268bd2'}">●</span>`).join('')+(ts.length>3?'+':'')+(ex?'<span style="color:#b58900">■</span>':'');
+  h+=`<button data-day="${k}" class="ghost ${k===today?'font-bold now':''}" style="padding:4px 0;min-height:48px${k===sel?';background:var(--accent);color:var(--on)':''}" aria-label="${i} มีงาน ${ts.length} รายการ">${i}<span class="block text-xs" style="background:var(--card);border-radius:4px">${dots||'&nbsp;'}</span></button>`;
+ }
+ $('#calgrid').innerHTML=h;
+ const ts=data.tasks.filter(t=>t.due.slice(0,10)===sel).sort((a,b)=>a.due.localeCompare(b.due)),ex=Object.values(C).filter(c=>c[3].slice(0,10)===sel);
+ $('#dayinfo').innerHTML=`<h3 class="font-bold mb-2">${new Date(sel+'T00:00').toLocaleDateString('th-TH',{dateStyle:'full'})}</h3>`+
+  ex.map(c=>`<p>สอบ ${c[1]} ${c[3].slice(11)} น. ห้อง ${c[5]}</p>`).join('')+
+  ts.map(t=>`<p class="${t.done?'line-through mute':''}">${t.due.slice(11)} น. ${esc(t.title)} (${C[t.course]?C[t.course][1]:'ทั่วไป'})</p>`).join('')+
+  (ts.length?'':'<p class="mute">ไม่มีงานที่ต้องส่งในวันนี้</p>')+'<button class="btn mt-3" id="addday">เพิ่มงานในวันนี้</button>';
+}
+const move=n=>{view=new Date(view.getFullYear(),view.getMonth()+n,1);renderCal()};
+$('#prev').onclick=()=>move(-1);$('#nxt').onclick=()=>move(1);
+$('#cal').addEventListener('click',e=>{const d=e.target.closest('[data-day]');if(d){sel=d.dataset.day;renderCal()}
+ if(e.target.id==='addday'){show('tasks');$('#form').elements.due.value=sel+'T23:59';$('#form').elements.title.focus()}});
+
+function show(tab){data.tab=tab;save();document.querySelectorAll('[data-tab]').forEach(b=>{b.setAttribute('aria-selected',b.dataset.tab===tab);$('#'+b.dataset.tab).hidden=b.dataset.tab!==tab})}
+document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>show(b.dataset.tab));
+
+function upcoming(now){
+ let best;
+ for(let i=0;i<8;i++){const day=new Date(now);day.setDate(day.getDate()+i);
+  for(const [d,k,a,,r] of data.slots){const s=at(a,day);if(d===day.getDay()&&s>now&&(!best||s<best.s))best={s,k,r}}
+  if(best)return best}
+}
+function checkAlerts(now){
+ const n=upcoming(now);
+ // ช่วงที่ต่อเนื่องของวิชาเดิมไม่ต้องเตือนซ้ำ
+ if(n&&n.s-now<=600000&&!data.slots.some(x=>x[0]===n.s.getDay()&&x[1]===n.k&&+at(x[3],n.s)===+n.s))
+  once('c'+n.k+n.s.getTime(),'ใกล้ถึงเวลาเรียน',`${C[n.k][1]} ห้อง ${n.r} ในอีก ${span(n.s-now)}`);
+ for(const [k,c] of Object.entries(C)){const l=new Date(c[3])-now;if(l>0&&l<=86400000)once('x'+k,'พรุ่งนี้หรือวันนี้มีสอบ',`${c[1]} ${fmt(c[3])} ห้อง ${c[5]}`)}
+ let changed=false;
+ for(const t of data.tasks){
+  if(t.end&&t.end<=now){t.end=0;t.remain=0;changed=true;save();notify('หมดเวลาจับเวลา',t.title)}
+  const l=new Date(t.due)-now;
+  if(!t.done&&l<=t.before*60000&&l>0)once('b'+t.id,'งานใกล้ถึงกำหนด',`${t.title} เหลือ ${span(l)}`);
+  if(!t.done&&l<=0)once('d'+t.id,'ถึงกำหนดส่งงาน',t.title);
+ }
+ if(changed)renderTasks();
+}
+let minute;
+function tick(){
+ const now=new Date();checkAlerts(now);
+ $('#clock').textContent=now.toLocaleString('th-TH',{dateStyle:'full',timeStyle:'medium'});
+ data.tasks.forEach(t=>{const el=document.querySelector(`[data-time="${t.id}"]`);if(el)el.textContent=mmss(left(t))});
+ if(minute!==now.getMinutes()){minute=now.getMinutes();renderWeek(now);renderExams(now);renderTasks();
+  const n=upcoming(now);$('#next').textContent=n?`คาบถัดไป: ${C[n.k][1]} วัน${DAYS[n.s.getDay()]} ${n.s.toTimeString().slice(0,5)} น. ห้อง ${n.r} (อีก ${span(n.s-now)})`:''}
+}
+permLabel();show('week');tick();setInterval(tick,1000);
+</script>
+</body>
+</html>
